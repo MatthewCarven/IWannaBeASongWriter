@@ -1,0 +1,75 @@
+"""
+cli.py
+======
+Command-line rhyme finder.
+
+    python -m rhymer.cli songwriter
+    python -m rhymer.cli love --only perfect,slant --limit 15
+    python -m rhymer.cli orange --syllables 2
+
+(or use the convenience wrapper:  python rhyme.py songwriter)
+"""
+
+import argparse
+import sys
+
+from .builder import Dictionary
+from .engine import Rhymer, CATEGORIES, CATEGORY_LABELS
+
+
+def _format_group(label, items, limit):
+    lines = [f"\n  {label}  ({len(items)})"]
+    if not items:
+        lines.append("      —")
+        return "\n".join(lines)
+    for it in items[:limit]:
+        syl = it["syllables"]
+        dots = "•" * syl
+        lines.append(f"      {it['word']:<22} {dots:<8} {syl} syl")
+    if len(items) > limit:
+        lines.append(f"      ... and {len(items) - limit} more")
+    return "\n".join(lines)
+
+
+def run(argv=None):
+    parser = argparse.ArgumentParser(
+        prog="rhyme",
+        description="Find rhymes for a word using the CMU Pronouncing Dictionary.",
+    )
+    parser.add_argument("word", help="the word to rhyme")
+    parser.add_argument("--limit", type=int, default=20,
+                        help="max results shown per category (default 20)")
+    parser.add_argument("--only", default="",
+                        help="comma list of categories: perfect,slant,assonance,consonance,weak")
+    parser.add_argument("--syllables", type=int, default=None,
+                        help="only show results with this many syllables")
+    args = parser.parse_args(argv)
+
+    rhymer = Rhymer(Dictionary.load())
+
+    if not rhymer.known(args.word):
+        print(f'"{args.word}" is not in the dictionary.')
+        suggestions = rhymer.suggest(args.word)
+        if suggestions:
+            print("Did you mean:", ", ".join(suggestions))
+        return 1
+
+    prons = rhymer.pronunciation_str(args.word)
+    print(f'\n{args.word}   [{"  |  ".join(prons)}]')
+
+    only = {c.strip() for c in args.only.split(",") if c.strip()}
+    results = rhymer.search(args.word)
+
+    for cat in CATEGORIES:
+        if only and cat not in only:
+            continue
+        items = results[cat]
+        if args.syllables is not None:
+            items = [it for it in items if it["syllables"] == args.syllables]
+        print(_format_group(CATEGORY_LABELS[cat], items, args.limit))
+    print()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(run())
