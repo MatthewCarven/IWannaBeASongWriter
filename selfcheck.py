@@ -15,8 +15,8 @@ from rhymer.engine import Rhymer
 R = Rhymer(Dictionary.load())
 
 
-def words(word, cat, n=400):
-    return {it["word"] for it in R.search(word).get(cat, [])[:n]}
+def words(word, cat, n=400, **kw):
+    return {it["word"] for it in R.search(word, **kw).get(cat, [])[:n]}
 
 
 CHECKS = [
@@ -34,6 +34,9 @@ CHECKS = [
     ("blue ~ true (perfect)",                  "true" in words("blue", "perfect")),
     ("unknown word returns empty perfect",     R.search("zzzxqq")["perfect"] == []),
     ("dictionary loaded > 100k words",         len(R.dict) > 100_000),
+    ("ate ~ eight (homophone kept by default)", "eight" in words("ate", "perfect")),
+    ("strict mode hides eight for ate",        "eight" not in words("ate", "perfect", strict=True)),
+    ("strict mode keeps real rhyme late",      "late" in words("ate", "perfect", strict=True)),
 ]
 
 

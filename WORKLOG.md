@@ -51,3 +51,39 @@ First session. Built the whole thing from an empty folder.
 - README: added a "Host it on GitHub Pages" section. Corrected the common myth —
   Pages runs custom JS fine; only the repo file viewer renders HTML as text.
 - `git init` + push + enabling Pages remain yours to run.
+
+## 2026-06-11 — Quick wins bundle (v0.2.0)
+
+Matthew ran his part: repo initialised, pushed, Pages live and verified loading.
+This session shipped four small features (his pick over starting multi-word rhymes):
+
+**Shipped**
+- **Strict mode / hide homophones.** Engine: `search(..., strict=True)` skips
+  candidates whose stress-stripped pronunciation equals the query's (ate/eight).
+  CLI: `--strict`. App: "Hide homophones" chip (filters at render, so toggling
+  is instant — no re-search).
+- **Per-result "why" tooltip.** Each result chip's hover title now explains the
+  match: shared rhyme tail for perfect, both tails for slant, shared vowel /
+  consonants / loose ending for the rest, plus a homophone marker.
+- **Light/dark theme toggle.** ☀/☾ button; light palette via
+  `html[data-theme=light]` CSS vars; default follows `prefers-color-scheme`;
+  choice persists in localStorage. Hardcoded gradient colors moved to vars.
+- **Shareable URLs.** `?word=…&syl=…&strict=1` read on boot, kept current via
+  `history.replaceState` as you search/filter.
+
+**Verification**
+- selfcheck.py grew to 16 checks (3 new strict-mode cases) — all pass.
+- JS↔Python parity re-run under Node 22: 12 words × 5 categories × (normal +
+  strict) — identical word lists. Homophone flag confirmed (eight in ate's
+  perfect normally, gone in strict).
+
+**Gotcha confirmed again**
+- The editor-file-tool ↔ bash mount desync bit hard: after a series of editor
+  edits, bash saw build_app.py *truncated mid-file* (unterminated triple-quote)
+  and it never converged. Rewriting the whole file via bash heredoc fixed it
+  instantly. Rule of thumb going forward: **author .py files via heredoc, use
+  the editor only for docs.**
+
+**Yours to run**
+- Push the v0.2.0 commit, then hard-refresh the Pages site (the HTML is ~1.26 MB,
+  browsers cache it eagerly).

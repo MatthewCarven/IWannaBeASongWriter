@@ -1,21 +1,20 @@
 # TODO / ideas
 
 ## Yours to run
-- [ ] `git init` this folder if you want version history. It's a clean, self-
-      contained project and a good candidate. (Per our working agreement, I don't
-      init repos — flagging it for you.)
+- [x] `git init` this folder — done (repo live at github.com/MatthewCarven/IWannaBeASongWriter,
+      Pages site up). New for this round: **push the v0.2.0 commit** when you're happy.
 
 ## Nice-to-haves (engine)
 - [ ] Multi-word / phrase rhymes ("fire" ↔ "buy a…", compound endings).
-- [ ] Optional "strict" mode that hides homophones (different spelling, same sound).
+- [x] Optional "strict" mode that hides homophones (different spelling, same sound). *(2026-06-11)*
 - [ ] Eye-rhyme toggle (love/move, cat/coat) surfaced as its own bucket.
-- [ ] Per-result "why" tooltip (show the shared phonemes).
+- [x] Per-result "why" tooltip (show the shared phonemes). *(2026-06-11)*
 
 ## Nice-to-haves (web app)
 - [ ] Favourites / a scratch pad to collect words while writing.
 - [ ] "Add my own word + pronunciation" for slang the dictionary lacks.
-- [ ] Light/dark theme toggle.
-- [ ] Shareable URL state (?word=songwriter).
+- [x] Light/dark theme toggle. *(2026-06-11)*
+- [x] Shareable URL state (?word=songwriter). *(2026-06-11, plus &syl= and &strict=)*
 
 ## Maybe
 - [ ] Package the Python side for `pip install` with an entry-point console script.

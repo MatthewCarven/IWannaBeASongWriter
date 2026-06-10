@@ -24,6 +24,10 @@ Open **`index.html`** in any modern browser (double-click it).
 That single HTML file is self-contained; you can email it, drop it on a USB stick,
 or keep it in a bookmark. Nothing is sent anywhere.
 
+In the app: hover any result for *why* it rhymes (the shared phonemes), use the
+**Hide homophones** chip to drop same-sound words, flip light/dark with the ☀/☾
+button, and share a search with a URL like `?word=songwriter&strict=1`.
+
 ## 2. The command line
 
 No installation, no dependencies — just Python 3.8+.
@@ -41,6 +45,7 @@ Options:
 | `--limit N` | max results shown per category (default 20) |
 | `--only a,b` | only these categories: `perfect,slant,assonance,consonance,weak` |
 | `--syllables N` | only show results with N syllables |
+| `--strict` | hide homophones (same sound, different spelling: ate / eight) |
 
 The first run downloads `cmudict.dict` and a word-frequency list into `data/`
 (if they aren't already there), then works offline forever after.

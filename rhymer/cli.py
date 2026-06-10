@@ -43,6 +43,8 @@ def run(argv=None):
                         help="comma list of categories: perfect,slant,assonance,consonance,weak")
     parser.add_argument("--syllables", type=int, default=None,
                         help="only show results with this many syllables")
+    parser.add_argument("--strict", action="store_true",
+                        help="hide homophones (same sound, different spelling)")
     args = parser.parse_args(argv)
 
     rhymer = Rhymer(Dictionary.load())
@@ -58,7 +60,7 @@ def run(argv=None):
     print(f'\n{args.word}   [{"  |  ".join(prons)}]')
 
     only = {c.strip() for c in args.only.split(",") if c.strip()}
-    results = rhymer.search(args.word)
+    results = rhymer.search(args.word, strict=args.strict)
 
     for cat in CATEGORIES:
         if only and cat not in only:

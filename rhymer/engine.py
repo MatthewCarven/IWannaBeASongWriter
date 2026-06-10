@@ -103,8 +103,12 @@ class Rhymer:
             cand |= d.index_rime.get(tr.final_rime, set())
         return cand
 
-    def search(self, word, per_category=200, min_score=0.0):
-        """Find rhymes for `word`. Returns {category: [ {word,score,syllables,rank}... ]}."""
+    def search(self, word, per_category=200, min_score=0.0, strict=False):
+        """Find rhymes for `word`. Returns {category: [ {word,score,syllables,rank}... ]}.
+
+        strict=True hides homophones: candidates with a pronunciation identical
+        to the query's (ignoring stress digits), e.g. ate/eight.
+        """
         word = word.lower()
         target_rhymes = self.dict.rhymes_of(word)
         if not target_rhymes:
@@ -113,8 +117,15 @@ class Rhymer:
         candidates = self._candidate_words(target_rhymes)
         candidates.discard(word)
 
+        target_keys = {tuple(strip_stress(p) for p in r.phones) for r in target_rhymes}
+
         best = {}
         for cw in candidates:
+            if strict and any(
+                tuple(strip_stress(p) for p in c.phones) in target_keys
+                for c in self.dict.rhymes_of(cw)
+            ):
+                continue
             top = None
             for t in target_rhymes:
                 for c in self.dict.rhymes_of(cw):
