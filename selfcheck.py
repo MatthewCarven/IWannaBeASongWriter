@@ -37,6 +37,13 @@ CHECKS = [
     ("ate ~ eight (homophone kept by default)", "eight" in words("ate", "perfect")),
     ("strict mode hides eight for ate",        "eight" not in words("ate", "perfect", strict=True)),
     ("strict mode keeps real rhyme late",      "late" in words("ate", "perfect", strict=True)),
+    # phrase queries (v0.3)
+    ("'buy a car' ~ guitar (perfect)",         "guitar" in words("buy a car", "perfect")),
+    ("'buy a car' does NOT suggest 'car'",     "car" not in words("buy a car", "perfect")),
+    ("'buy a' ~ fire (slant)",                 "fire" in words("buy a", "slant")),
+    ("'see the light' ~ satellite (perfect)",  "satellite" in words("see the light", "perfect")),
+    ("phrase with unknown word -> empty",      R.search("buy a zzxqv")["perfect"] == []),
+    ("known() understands phrases",            R.known("buy a car") and not R.known("buy a zzxqv")),
 ]
 
 

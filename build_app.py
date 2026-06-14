@@ -142,7 +142,7 @@ TEMPLATE = r"""<!DOCTYPE html>
   <div id="results"></div>
 
   <div class="hint" id="hint">
-    Try <b>songwriter</b>, <b>love</b>, <b>orange</b>, <b>fire</b> or <b>music</b>.
+    Try <b>songwriter</b>, <b>love</b>, <b>orange</b>, <b>fire</b>, <b>music</b> — or a phrase like <b>buy a car</b>.
   </div>
 
   <footer>
@@ -276,7 +276,7 @@ async function boot(){
     }
     const inp=document.getElementById("word");
     inp.disabled=false;document.getElementById("go").disabled=false;
-    inp.placeholder="e.g. songwriter";inp.focus();
+    inp.placeholder="e.g. songwriter — or a phrase: buy a car";inp.focus();
     status.textContent="Ready — "+WORDS.size.toLocaleString()+" words loaded.";
     const q=new URLSearchParams(location.search);
     const s=q.get("syl");
@@ -291,13 +291,27 @@ async function boot(){
 
 function addAll(set,arr){if(arr)for(const w of arr)set.add(w);}
 
+function targetDecomps(toks){
+  // single word: stored decomps; phrase: concatenated pronunciations (capped
+  // cartesian product, mirrors MAX_PHRASE_COMBOS=8 in engine.py).
+  if(toks.length===1)return WORDS.get(toks[0])||null;
+  let combos=[[]];
+  for(const t of toks){
+    const ds=WORDS.get(t);if(!ds)return null;
+    const nxt=[];
+    for(const base of combos){for(const d of ds){nxt.push(base.concat(d.phones));if(nxt.length>=8)break;}if(nxt.length>=8)break;}
+    combos=nxt;
+  }
+  return combos.map(decompose);
+}
 function search(word){
   word=word.toLowerCase().trim();
-  const trs=WORDS.get(word);if(!trs)return null;
+  const toks=word.split(/\s+/).filter(Boolean);if(!toks.length)return null;
+  const trs=targetDecomps(toks);if(!trs)return null;
   const cand=new Set();
   for(const tr of trs){addAll(cand,IDX.perfect.get(tr.pk));addAll(cand,IDX.vowel.get(tr.sv));
     addAll(cand,IDX.coda.get(tr.fc));addAll(cand,IDX.rime.get(tr.fr));}
-  cand.delete(word);
+  for(const t of toks)cand.delete(t);  // never offer the query's own words back
   const tkeys=new Set();for(const tr of trs)tkeys.add(tr.phones.map(stripStress).join(" "));
   const best=new Map();
   for(const cw of cand){
@@ -379,7 +393,11 @@ function go(word){
   const meta=document.getElementById("meta");
   if(!res){
     CURRENT=null;render();
-    meta.innerHTML='<div class="w">'+word+'</div><div class="syl">not in the dictionary — check the spelling.</div>';
+    const miss=word.split(/\s+/).filter(t=>t&&!WORDS.has(t));
+    const msg=(word.indexOf(" ")>=0&&miss.length)
+      ?'the dictionary doesn\u2019t know: <b>'+miss.join("</b>, <b>")+'</b>.'
+      :'not in the dictionary — check the spelling.';
+    meta.innerHTML='<div class="w">'+word+'</div><div class="syl">'+msg+'</div>';
     document.getElementById("filters").style.display="none";
     return;
   }

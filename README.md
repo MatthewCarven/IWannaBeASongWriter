@@ -28,12 +28,17 @@ In the app: hover any result for *why* it rhymes (the shared phonemes), use the
 **Hide homophones** chip to drop same-sound words, flip light/dark with the ☀/☾
 button, and share a search with a URL like `?word=songwriter&strict=1`.
 
+You can also rhyme a whole **phrase** — type `buy a car` and you'll get
+`guitar`; try `see the light` → `satellite`. The phrase's pronunciations are
+joined together and the rhyme hangs off the ending, just like a sung line.
+
 ## 2. The command line
 
 No installation, no dependencies — just Python 3.8+.
 
 ```bash
 python rhyme.py songwriter
+python rhyme.py "buy a car"
 python rhyme.py love --only perfect,slant --limit 15
 python rhyme.py orange --syllables 2
 ```

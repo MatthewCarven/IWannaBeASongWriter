@@ -3,8 +3,9 @@ engine.py
 =========
 The rhyme search itself.
 
-Given a word, gather a candidate pool from the reverse indices, then score
-every candidate against the target and sort the matches into buckets:
+Given a word — or, new in v0.3, a multi-word phrase — gather a candidate pool
+from the reverse indices, then score every candidate against the target and
+sort the matches into buckets:
 
     perfect     cat / hat,  songwriter / typewriter   (exact rhyme tail)
     slant       love / move,  writer / tiger          (near vowel or near coda)
@@ -12,10 +13,14 @@ every candidate against the target and sort the matches into buckets:
     consonance  cat / coat                             (same final consonants)
     weak        running / morning                      (loose shared ending)
 
+Phrases work by concatenating the per-word pronunciations ("buy a" ->
+B AY1 AH0) and letting the usual last-stressed-vowel anchor find the tail.
 Each match keeps a numeric score so results rank by closeness, plus a syllable
 count for matching meter.  Within a bucket, common/singable words come first.
 Standard library only.
 """
+
+from itertools import islice
 
 from .phonetics import (
     Rhyme, parse_pron, vowel_distance, cluster_similarity, strip_stress, is_vowel,
@@ -29,6 +34,11 @@ CATEGORY_LABELS = {
     "consonance": "Consonance (same ending sound)",
     "weak": "Loose / family endings",
 }
+
+# A phrase whose words have alternate pronunciations could explode into many
+# combinations; cap the cartesian product.  8 keeps the common cases (one or
+# two alternates somewhere in the phrase) without ever getting slow.
+MAX_PHRASE_COMBOS = 8
 
 
 def _matched_syllables(a, b):
@@ -93,29 +103,53 @@ class Rhymer:
     def __init__(self, dictionary):
         self.dict = dictionary
 
-    def _candidate_words(self, target_rhymes):
-        d = self.dict
-        cand = set()
-        for tr in target_rhymes:
-            cand |= d.index_perfect.get(tr.perfect_key, set())
-            cand |= d.index_vowel.get(tr.stressed_vowel, set())
-            cand |= d.index_coda.get(tr.final_coda, set())
-            cand |= d.index_rime.get(tr.final_rime, set())
-        return cand
+    # -- targets (word or phrase) ----------------------------------------------
+
+    @staticmethod
+    def _tokens(text):
+        return text.lower().split()
+
+    def _phrase_prons(self, tokens):
+        """Concatenated pronunciations for a phrase, capped cartesian product.
+        Returns [] if any word is unknown."""
+        combos = [[]]
+        for w in tokens:
+            prons = self.dict.pronunciations(w)
+            if not prons:
+                return []
+            combos = list(islice(
+                (base + list(p) for base in combos for p in prons),
+                MAX_PHRASE_COMBOS,
+            ))
+        return combos
+
+    def _target_rhymes(self, text):
+        tokens = self._tokens(text)
+        if not tokens:
+            return []
+        if len(tokens) == 1:
+            return self.dict.rhymes_of(tokens[0])
+        return [Rhyme(c) for c in self._phrase_prons(tokens)]
+
+    # -- search -----------------------------------------------------------------
 
     def search(self, word, per_category=200, min_score=0.0, strict=False):
-        """Find rhymes for `word`. Returns {category: [ {word,score,syllables,rank}... ]}.
+        """Find rhymes for `word` (a single word or a spaced phrase).
+        Returns {category: [ {word,score,syllables,rank}... ]}.
 
         strict=True hides homophones: candidates with a pronunciation identical
         to the query's (ignoring stress digits), e.g. ate/eight.
         """
-        word = word.lower()
-        target_rhymes = self.dict.rhymes_of(word)
+        tokens = self._tokens(word)
+        target_rhymes = self._target_rhymes(word)
         if not target_rhymes:
             return {cat: [] for cat in CATEGORIES}
 
         candidates = self._candidate_words(target_rhymes)
-        candidates.discard(word)
+        # Never offer the query back — for a phrase, none of its own words
+        # ("buy a car" shouldn't proudly suggest "car").
+        for t in tokens:
+            candidates.discard(t)
 
         target_keys = {tuple(strip_stress(p) for p in r.phones) for r in target_rhymes}
 
@@ -153,13 +187,32 @@ class Rhymer:
             grouped[cat] = grouped[cat][:per_category]
         return grouped
 
+    def _candidate_words(self, target_rhymes):
+        d = self.dict
+        cand = set()
+        for tr in target_rhymes:
+            cand |= d.index_perfect.get(tr.perfect_key, set())
+            cand |= d.index_vowel.get(tr.stressed_vowel, set())
+            cand |= d.index_coda.get(tr.final_coda, set())
+            cand |= d.index_rime.get(tr.final_rime, set())
+        return cand
+
     # -- helpers --------------------------------------------------------------
 
-    def known(self, word):
-        return word.lower() in self.dict
+    def known(self, text):
+        """True if the word — or every word of the phrase — is in the dictionary."""
+        tokens = self._tokens(text)
+        return bool(tokens) and all(t in self.dict for t in tokens)
 
-    def pronunciation_str(self, word):
-        return [" ".join(p) for p in self.dict.pronunciations(word)]
+    def unknown_tokens(self, text):
+        """The words of `text` the dictionary doesn't know (order preserved)."""
+        return [t for t in self._tokens(text) if t not in self.dict]
+
+    def pronunciation_str(self, text):
+        tokens = self._tokens(text)
+        if len(tokens) <= 1:
+            return [" ".join(p) for p in self.dict.pronunciations(text)]
+        return [" ".join(c) for c in self._phrase_prons(tokens)]
 
     def suggest(self, word, limit=8):
         """Cheap 'did you mean' for unknown words."""

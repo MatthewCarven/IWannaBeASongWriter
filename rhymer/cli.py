@@ -4,6 +4,7 @@ cli.py
 Command-line rhyme finder.
 
     python -m rhymer.cli songwriter
+    python -m rhymer.cli "buy a car"
     python -m rhymer.cli love --only perfect,slant --limit 15
     python -m rhymer.cli orange --syllables 2
 
@@ -34,9 +35,9 @@ def _format_group(label, items, limit):
 def run(argv=None):
     parser = argparse.ArgumentParser(
         prog="rhyme",
-        description="Find rhymes for a word using the CMU Pronouncing Dictionary.",
+        description="Find rhymes for a word or phrase using the CMU Pronouncing Dictionary.",
     )
-    parser.add_argument("word", help="the word to rhyme")
+    parser.add_argument("word", help='the word (or quoted phrase, e.g. "buy a car") to rhyme')
     parser.add_argument("--limit", type=int, default=20,
                         help="max results shown per category (default 20)")
     parser.add_argument("--only", default="",
@@ -50,8 +51,13 @@ def run(argv=None):
     rhymer = Rhymer(Dictionary.load())
 
     if not rhymer.known(args.word):
-        print(f'"{args.word}" is not in the dictionary.')
-        suggestions = rhymer.suggest(args.word)
+        missing = rhymer.unknown_tokens(args.word)
+        if len(args.word.split()) > 1 and missing:
+            print(f'"{args.word}": the dictionary doesn\'t know '
+                  + ", ".join(f'"{m}"' for m in missing) + ".")
+        else:
+            print(f'"{args.word}" is not in the dictionary.')
+        suggestions = rhymer.suggest(missing[0] if missing else args.word)
         if suggestions:
             print("Did you mean:", ", ".join(suggestions))
         return 1

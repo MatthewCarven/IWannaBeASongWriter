@@ -87,3 +87,38 @@ This session shipped four small features (his pick over starting multi-word rhym
 **Yours to run**
 - Push the v0.2.0 commit, then hard-refresh the Pages site (the HTML is ~1.26 MB,
   browsers cache it eagerly).
+
+## 2026-06-13 — v0.2.0 pushed
+
+- Matthew pushed; verified main == origin/main. Field-test checklist remains.
+- Found a stale `.git/index.lock` (dated Jun 12) the sandbox can't delete
+  ("Operation not permitted") — blocks commits. Handed the `del` command to
+  Matthew (see TODO "Yours to run"). Doc updates this session are therefore
+  uncommitted until the lock is cleared.
+- Untracked `Claude.md` sits in the repo root — decide whether to commit or
+  gitignore it next session.
+
+## 2026-06-13 (later) — Phrase rhymes, phase 1 (v0.3.0)
+
+Matthew picked **multi-word / phrase rhymes** as the next feature. Wrote the
+phased plan (PLAN-phrase-rhymes.md) and shipped phase 1: phrases as *queries*.
+
+**Shipped**
+- `engine.py`: `_target_rhymes` concatenates per-word pronunciations
+  (cartesian product capped at `MAX_PHRASE_COMBOS = 8`) and reuses the
+  last-stressed-vowel anchor — "buy a" → B AY1 AH0 → tail AY AH, which
+  slant-matches "fire" exactly as hoped. Component words are discarded from
+  results ("buy a car" won't suggest "car"). New helpers `known()` (phrase
+  aware) and `unknown_tokens()`.
+- `cli.py`: quoted-phrase support, names the unknown word on failure.
+- `build_app.py` JS mirror: `targetDecomps()`, same cap, same discard;
+  placeholder + hint + unknown-word message updated. Rebuilt `index.html`.
+- `selfcheck.py`: 16 → 22 checks (phrase cases incl. "see the light" →
+  satellite, which the depth bonus surfaces beautifully). **22/22 green.**
+- Parity harness (node, /tmp): Python vs JS identical across 11 queries ×
+  normal/strict × 5 buckets, phrases included. **PARITY OK.**
+
+**Notes**
+- Edited `build_app.py` via in-bash python string replacement (not the editor
+  file-tool) per the stale-mount rule; engine/cli/selfcheck via heredoc.
+- Commit pending the stale `.git/index.lock` removal (see "Yours to run").
