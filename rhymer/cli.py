@@ -49,6 +49,10 @@ def run(argv=None):
     args = parser.parse_args(argv)
 
     rhymer = Rhymer(Dictionary.load())
+    _added, failed = rhymer.teach_from_file()
+    if failed:
+        print("(couldn't read these from data/custom_words.txt: "
+              + ", ".join(failed) + ")", file=sys.stderr)
 
     if not rhymer.known(args.word):
         missing = rhymer.unknown_tokens(args.word)
@@ -60,6 +64,8 @@ def run(argv=None):
         suggestions = rhymer.suggest(missing[0] if missing else args.word)
         if suggestions:
             print("Did you mean:", ", ".join(suggestions))
+        print("Or teach it: add a line to data/custom_words.txt, "
+              'e.g. "vibing = vibe -ing".')
         return 1
 
     prons = rhymer.pronunciation_str(args.word)

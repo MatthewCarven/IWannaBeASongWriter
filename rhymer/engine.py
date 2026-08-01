@@ -25,6 +25,10 @@ from itertools import islice
 from .phonetics import (
     Rhyme, parse_pron, vowel_distance, cluster_similarity, strip_stress, is_vowel,
 )
+from .builder import load_custom_words
+from .text import (
+    rough_tokens, strip_edges, split_parts, has_compound, edit_distance,
+)
 
 CATEGORIES = ["perfect", "slant", "assonance", "consonance", "weak"]
 CATEGORY_LABELS = {
@@ -39,6 +43,12 @@ CATEGORY_LABELS = {
 # combinations; cap the cartesian product.  8 keeps the common cases (one or
 # two alternates somewhere in the phrase) without ever getting slow.
 MAX_PHRASE_COMBOS = 8
+
+# 'Did you mean' scoring.  A suggestion absent from the frequency list is
+# penalised by more than one edit, so a common word one step further away still
+# wins (love over uv for 'luv').  Same-first-letter guesses get a nudge.
+RARE_PENALTY = 1.25
+SAME_START_BONUS = 0.1
 
 
 def _matched_syllables(a, b):
@@ -105,9 +115,40 @@ class Rhymer:
 
     # -- targets (word or phrase) ----------------------------------------------
 
-    @staticmethod
-    def _tokens(text):
-        return text.lower().split()
+    def _resolve_token(self, tok):
+        """One typed word -> the dictionary word(s) it most likely means.
+
+        Tried in order, most faithful first, so head-words that legitimately
+        contain punctuation (``u.s.``, ``rock'n'roll``, ``eau-claire``) win
+        before we start pulling them apart:
+
+            as typed  ->  edges tidied  ->  compound glued  ->  compound split
+        """
+        if tok in self.dict:
+            return [tok]
+        bare = strip_edges(tok)
+        if bare and bare in self.dict:
+            return [bare]
+        base = bare or tok
+        if has_compound(base):
+            parts = split_parts(base)
+            if parts:
+                glued = "".join(parts)
+                if glued in self.dict:          # heart-break -> heartbreak
+                    return [glued]
+                return parts                    # else treat it as a phrase
+        return [base] if base else []
+
+    def _tokens(self, text):
+        """Normalise typed text into dictionary words.
+
+        Punctuation, accents and typographic quotes are cleaned off first, so
+        ``"Café, don’t stop!"`` becomes ``[cafe, don't, stop]``.
+        """
+        out = []
+        for raw in rough_tokens(text):
+            out.extend(self._resolve_token(raw))
+        return out
 
     def _phrase_prons(self, tokens):
         """Concatenated pronunciations for a phrase, capped cartesian product.
@@ -197,6 +238,54 @@ class Rhymer:
             cand |= d.index_rime.get(tr.final_rime, set())
         return cand
 
+    # -- teaching it new words -------------------------------------------------
+
+    def phones_for_recipe(self, recipe):
+        """Turn a 'sounds like' recipe into phonemes, or None if it can't.
+
+        ``"vibe -ing"``   -> ``[V, AY1, B, IH0, NG]``   (the ``-`` piece loses
+        its stress, so the beat stays on *vibe*)
+        ``"/Y IY1 T/"``   -> ``[Y, IY1, T]``            (raw ARPABET, escape hatch)
+        """
+        recipe = recipe.strip()
+        if len(recipe) > 1 and recipe.startswith("/") and recipe.endswith("/"):
+            phones = recipe[1:-1].upper().split()
+            return phones or None
+        phones = []
+        for piece in recipe.split():
+            quiet = piece.startswith("-")
+            piece = piece.lstrip("-")
+            resolved = self._resolve_token(piece.lower())
+            if not resolved:
+                return None
+            for tok in resolved:
+                prons = self.dict.pronunciations(tok)
+                if not prons:
+                    return None
+                part = list(prons[0])
+                if quiet:
+                    part = [strip_stress(p) + "0" if is_vowel(p) else p for p in part]
+                phones.extend(part)
+        return phones or None
+
+    def teach(self, word, recipe):
+        """Teach one new word.  Returns True if the dictionary grew."""
+        tokens = self._tokens(word)
+        if len(tokens) != 1:
+            return False
+        phones = self.phones_for_recipe(recipe)
+        if not phones:
+            return False
+        return self.dict.add_word(tokens[0], phones)
+
+    def teach_from_file(self, path=None):
+        """Apply data/custom_words.txt if it exists.  Returns (added, failed)."""
+        entries = load_custom_words(path) if path else load_custom_words()
+        added, failed = [], []
+        for word, recipe in entries:
+            (added if self.teach(word, recipe) else failed).append(word)
+        return added, failed
+
     # -- helpers --------------------------------------------------------------
 
     def known(self, text):
@@ -210,21 +299,41 @@ class Rhymer:
 
     def pronunciation_str(self, text):
         tokens = self._tokens(text)
-        if len(tokens) <= 1:
-            return [" ".join(p) for p in self.dict.pronunciations(text)]
+        if not tokens:
+            return []
+        if len(tokens) == 1:
+            return [" ".join(p) for p in self.dict.pronunciations(tokens[0])]
         return [" ".join(c) for c in self._phrase_prons(tokens)]
 
     def suggest(self, word, limit=8):
-        """Cheap 'did you mean' for unknown words."""
-        word = word.lower()
+        """'Did you mean' for an unknown word: nearest spellings, common first.
+
+        Bounded edit distance over a cheap pre-filtered pool (similar length,
+        sharing a first or last letter), then scored.  Distance dominates, but a
+        word missing from the frequency list pays more than a whole edit — so
+        ``luv`` offers *love*, not the technically-closer *uv* and *lu*.
+        """
+        word = strip_edges(word.lower())
         if not word:
             return []
-        pool = [w for w in self.dict.pron if w and w[0] == word[0]]
-        pool.sort(key=lambda w: (self.dict.rank(w), abs(len(w) - len(word)), w))
-        out = []
-        for w in pool:
-            if w.startswith(word[:3]) or word.startswith(w[:3]):
-                out.append(w)
-            if len(out) >= limit:
-                break
-        return out
+        maxd = 2 if len(word) <= 7 else 3
+        first = word[0]
+        # Only short queries get the (expensive) wrong-first-letter net cast.
+        last = word[-1] if len(word) <= 6 else None
+        hits = []
+        min_len = 3 if len(word) >= 3 else 1
+        for w in self.dict.spelling_neighbours(first, last):
+            if w == word or len(w) < min_len:
+                continue          # 'l', 'uv' and friends are never what you meant
+            if abs(len(w) - len(word)) > maxd:
+                continue
+            d = edit_distance(word, w, maxd)
+            if d > maxd:
+                continue
+            rank = self.dict.rank(w)
+            score = d + (RARE_PENALTY if rank >= 10 ** 9 else 0.0)
+            if w[0] != first:
+                score += SAME_START_BONUS
+            hits.append((score, rank, abs(len(w) - len(word)), w))
+        hits.sort()
+        return [h[3] for h in hits[:limit]]

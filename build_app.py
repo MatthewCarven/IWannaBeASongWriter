@@ -17,15 +17,25 @@ import datetime
 import gzip
 import os
 
-from rhymer.builder import load_pronunciations, load_frequency
+from rhymer.builder import Dictionary
+from rhymer.engine import Rhymer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "index.html")
 
 
 def build_blobs():
-    pron = load_pronunciations()
-    freq = load_frequency()
+    # Load the dictionary through the engine so data/custom_words.txt is baked
+    # into the app exactly as the Python CLI sees it.
+    rhymer = Rhymer(Dictionary.load())
+    added, failed = rhymer.teach_from_file()
+    if added:
+        print(f"Baked in {len(added)} custom word(s): {', '.join(sorted(added))}")
+    if failed:
+        print(f"WARNING unreadable in data/custom_words.txt: {', '.join(failed)}")
+
+    pron = rhymer.dict.pron
+    freq = rhymer.dict.freq_rank
     lines = []
     for w, prons in pron.items():
         for ph in prons:
@@ -113,6 +123,30 @@ TEMPLATE = r"""<!DOCTYPE html>
   a{color:var(--accent2)}
   .hint{color:var(--muted);font-size:14px;margin-top:24px;text-align:center}
   .hint b{color:var(--ink)}
+  .didyou{margin:2px 0 0;font-size:14px;color:var(--muted)}
+  .didyou b{color:var(--accent2);cursor:pointer;font-weight:600}
+  .didyou b:hover{text-decoration:underline}
+  .teach{margin:6px 0 16px;padding:12px 14px;background:var(--panel);
+    border:1px solid var(--line);border-radius:12px}
+  .teach .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .teach input{flex:1;min-width:200px;background:var(--panel2);border:1px solid var(--line);
+    color:var(--ink);font-size:15px;padding:9px 12px;border-radius:10px;outline:none}
+  .teach input:focus{border-color:var(--accent2)}
+  .teach button{background:var(--accent2);color:#fff;border:0;font-weight:600;font-size:14px;
+    padding:9px 16px;border-radius:10px;cursor:pointer}
+  .teach button:disabled{opacity:.45;cursor:not-allowed}
+  .teach .tip{color:var(--muted);font-size:12.5px;margin-top:8px;line-height:1.6}
+  .teach .tip code{background:var(--panel2);border:1px solid var(--line);
+    border-radius:5px;padding:1px 5px;font-size:12px}
+  .teach .prev{margin-top:8px;font-size:13px;font-family:ui-monospace,Menlo,Consolas,monospace}
+  .teach .prev.ok{color:var(--good)}
+  .teach .prev.bad{color:var(--muted)}
+  .mine{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 14px;font-size:13px}
+  .mine .lab{color:var(--muted)}
+  .mine .chip{cursor:default}
+  .mine .x{color:var(--muted);cursor:pointer;font-weight:700;margin-left:2px}
+  .mine .x:hover{color:var(--accent)}
+  .r .mark{color:var(--good);font-size:10px}
 </style>
 </head>
 <body>
@@ -130,6 +164,23 @@ TEMPLATE = r"""<!DOCTYPE html>
   <div class="status" id="status">Warming up…</div>
 
   <div id="meta"></div>
+  <div id="teach" class="teach" style="display:none">
+    <div class="row">
+      <span>Teach it <b id="teachword"></b> —</span>
+      <input id="teachrecipe" autocomplete="off" spellcheck="false"
+             placeholder="spell it with words it knows, e.g. vibe -ing">
+      <button id="teachgo">Add word</button>
+    </div>
+    <div class="prev bad" id="teachprev">&nbsp;</div>
+    <div class="tip">
+      Say it out loud and spell it with words the dictionary already has:
+      <code>tiktok = tick tock</code>. Put a <code>-</code> in front of a piece
+      that isn’t a beat, so the stress stays put: <code>vibing = vibe -ing</code>.
+      Stuck? Give phonemes directly: <code>yeet = /Y IY1 T/</code>.
+      Your words are saved in this browser.
+    </div>
+  </div>
+  <div class="mine" id="mine" style="display:none"></div>
   <div class="filters" id="filters" style="display:none">
     <span class="chip on" data-syl="any">Any length</span>
     <span class="chip" data-syl="1">1 syllable</span>
@@ -147,7 +198,7 @@ TEMPLATE = r"""<!DOCTYPE html>
 
   <footer>
     Built from the CMU Pronouncing Dictionary · __WORDCOUNT__ words · offline · __BUILD_DATE__<br>
-    Click any rhyme to jump to its rhymes.
+    Click any rhyme to jump to its rhymes. Missing a word? It’ll offer to learn it.
   </footer>
 </div>
 
@@ -169,6 +220,28 @@ const CONS={P:["bilabial","stop",0],B:["bilabial","stop",1],T:["alveolar","stop"
 function stripStress(p){const c=p.charCodeAt(p.length-1);return (c>=48&&c<=57)?p.slice(0,-1):p;}
 function isVowel(p){return VOWELS.has(stripStress(p));}
 function stressOf(p){const c=p.charCodeAt(p.length-1);return (c>=48&&c<=57)?c-48:null;}
+
+// ---- typed text -> dictionary words (mirrors rhymer/text.py) --------------
+// People paste lyrics: commas still attached, curly quotes from a word
+// processor, accents, hyphens.  CMU head-words only ever contain letters,
+// ' - and . — so clean down to that, then let the dictionary decide the split.
+const KEEP=new Set("abcdefghijklmnopqrstuvwxyz'.-/".split(""));
+const LOOKALIKE={"‘":"'","’":"'","‛":"'","ʼ":"'","´":"'",
+  "“":'"',"”":'"',"‐":"-","‑":"-","‒":"-","–":"-",
+  "—":"-","―":"-","−":"-"," ":" ","…":" "};
+function basicClean(s){
+  if(!s)return "";
+  let t="";for(const ch of s)t+=(LOOKALIKE[ch]!==undefined?LOOKALIKE[ch]:ch);
+  t=t.normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase();
+  let out="";for(const ch of t)out+=(KEEP.has(ch)||/\s/.test(ch))?ch:" ";
+  return out;
+}
+function stripEdges(t){return t.replace(/^['.\-\/]+/,"").replace(/['.\-\/]+$/,"");}
+function splitParts(t){return t.split(/[-\/]/).map(stripEdges).filter(Boolean);}
+function hasCompound(t){return t.indexOf("-")>=0||t.indexOf("/")>=0;}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>
+  ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+
 
 function decompose(phones){
   let syll=0,vidx=[];
@@ -233,6 +306,33 @@ function whyText(cat,t,c){
   return "shares the loose ending: "+c.fr;
 }
 
+// ---- 'did you mean' distance (mirrors rhymer/text.py) --------------------
+// Mis-spellings and song-writer spellings mangle vowels far more often than
+// consonants (luv/love, gitar/guitar), so a vowel-for-vowel swap costs half.
+const VOWEL_LETTERS=new Set(["a","e","i","o","u","y"]);
+function subCost(x,y){
+  if(x===y)return 0;
+  if(VOWEL_LETTERS.has(x)&&VOWEL_LETTERS.has(y))return .5;
+  return 1;
+}
+function editDistance(a,b,maxd){
+  const la=a.length,lb=b.length;
+  if(Math.abs(la-lb)>maxd)return maxd+1;
+  if(a===b)return 0;
+  let prev=new Array(lb+1);for(let j=0;j<=lb;j++)prev[j]=j;
+  for(let i=1;i<=la;i++){
+    const cur=new Array(lb+1);cur[0]=i;let rowBest=i;
+    for(let j=1;j<=lb;j++){
+      const v=Math.min(prev[j]+1,cur[j-1]+1,prev[j-1]+subCost(a[i-1],b[j-1]));
+      cur[j]=v;if(v<rowBest)rowBest=v;
+    }
+    if(rowBest>maxd)return maxd+1;
+    prev=cur;
+  }
+  return prev[lb];
+}
+const RARE_PENALTY=1.25, SAME_START_BONUS=0.1;
+
 // ---- data stores ----------------------------------------------------------
 const WORDS=new Map();           // word -> [decomp,...]
 const IDX={perfect:new Map(),vowel:new Map(),coda:new Map(),rime:new Map()};
@@ -246,7 +346,149 @@ const CAT_DESC={perfect:"sound identical from the stressed beat",
   consonance:"share the closing consonants",
   weak:"a looser, distant echo"};
 
+let DICT_TEXT=null;               // kept so we can rebuild after editing words
+let SPELL=null;                   // lazy first/last-letter buckets for suggest()
+const CUSTOM={};                  // word -> recipe, yours, saved in this browser
+const MYWORDS=new Set();          // the same words, for marking results
+const CUSTOM_KEY="rhyme-custom";
+
 function pushIdx(m,k,w){if(!k)return;let a=m.get(k);if(!a){a=[];m.set(k,a);}a.push(w);}
+
+function indexDecomp(w,d){
+  let arr=WORDS.get(w);if(!arr){arr=[];WORDS.set(w,arr);}
+  for(const e of arr)if(e.phones.join(" ")===d.phones.join(" "))return false;
+  arr.push(d);
+  pushIdx(IDX.perfect,d.pk,w);pushIdx(IDX.vowel,d.sv,w);
+  pushIdx(IDX.coda,d.fc,w);pushIdx(IDX.rime,d.fr,w);
+  SPELL=null;
+  return true;
+}
+function buildIndices(){
+  WORDS.clear();IDX.perfect.clear();IDX.vowel.clear();IDX.coda.clear();IDX.rime.clear();
+  SPELL=null;
+  const lines=DICT_TEXT.split("\n");
+  for(let n=0;n<lines.length;n++){
+    const line=lines[n];const tab=line.indexOf("\t");if(tab<0)continue;
+    indexDecomp(line.slice(0,tab),decompose(line.slice(tab+1).split(" ")));
+  }
+}
+
+// ---- your own words (mirrors Rhymer.teach / data/custom_words.txt) --------
+function loadCustom(){
+  let raw=null;try{raw=localStorage.getItem(CUSTOM_KEY);}catch(e){}
+  if(!raw)return;
+  try{const o=JSON.parse(raw);for(const k of Object.keys(o))CUSTOM[k]=String(o[k]);}catch(e){}
+}
+function saveCustom(){try{localStorage.setItem(CUSTOM_KEY,JSON.stringify(CUSTOM));}catch(e){}}
+
+function phonesForRecipe(recipe){
+  recipe=(recipe||"").trim();
+  if(recipe.length>1&&recipe[0]==="/"&&recipe[recipe.length-1]==="/"){
+    const ph=recipe.slice(1,-1).toUpperCase().split(/\s+/).filter(Boolean);
+    return ph.length?ph:null;                       // raw ARPABET escape hatch
+  }
+  const out=[];
+  for(const piece of recipe.split(/\s+/)){
+    if(!piece)continue;
+    const quiet=piece[0]==="-";                     // "-ing" = not a beat
+    const resolved=resolveToken(piece.replace(/^-+/,"").toLowerCase());
+    if(!resolved.length)return null;
+    for(const tok of resolved){
+      const ds=WORDS.get(tok);if(!ds)return null;
+      for(let ph of ds[0].phones)out.push(quiet&&isVowel(ph)?stripStress(ph)+"0":ph);
+    }
+  }
+  return out.length?out:null;
+}
+function applyCustom(){
+  MYWORDS.clear();
+  for(const w of Object.keys(CUSTOM)){
+    const ph=phonesForRecipe(CUSTOM[w]);
+    if(!ph){delete CUSTOM[w];continue;}
+    indexDecomp(w,decompose(ph));MYWORDS.add(w);
+  }
+}
+function teachWord(word,recipe){
+  const toks=tokenize(word);if(toks.length!==1)return false;
+  const w=toks[0];
+  if(!phonesForRecipe(recipe))return false;
+  const replacing=Object.prototype.hasOwnProperty.call(CUSTOM,w);
+  CUSTOM[w]=recipe;saveCustom();
+  // A brand-new word slots straight in; changing one means the old
+  // pronunciation is still wired into the indices, so rebuild from scratch.
+  if(replacing){buildIndices();applyCustom();}
+  else{indexDecomp(w,decompose(phonesForRecipe(recipe)));MYWORDS.add(w);}
+  return true;
+}
+function forgetWord(w){
+  if(!Object.prototype.hasOwnProperty.call(CUSTOM,w))return;
+  delete CUSTOM[w];saveCustom();buildIndices();applyCustom();
+}
+
+// ---- token resolution + 'did you mean' (mirrors engine.py) ---------------
+function resolveToken(tok){
+  if(WORDS.has(tok))return [tok];                   // u.s., rock'n'roll, eau-claire
+  const bare=stripEdges(tok);
+  if(bare&&WORDS.has(bare))return [bare];           // fire, -> fire
+  const base=bare||tok;
+  if(hasCompound(base)){
+    const parts=splitParts(base);
+    if(parts.length){
+      const glued=parts.join("");
+      if(WORDS.has(glued))return [glued];           // heart-break -> heartbreak
+      return parts;                                 // else read it as a phrase
+    }
+  }
+  return base?[base]:[];
+}
+function tokenize(text){
+  const out=[];
+  for(const raw of basicClean(text).split(/\s+/))if(raw)out.push(...resolveToken(raw));
+  return out;
+}
+function spellingBuckets(){
+  if(!SPELL){
+    const bf=new Map(),bl=new Map();
+    for(const w of WORDS.keys()){
+      if(!w)continue;
+      let a=bf.get(w[0]);if(!a){a=[];bf.set(w[0],a);}a.push(w);
+      const lc=w[w.length-1];let b=bl.get(lc);if(!b){b=[];bl.set(lc,b);}b.push(w);
+    }
+    SPELL={bf,bl};
+  }
+  return SPELL;
+}
+function suggest(word,limit){
+  word=stripEdges(String(word||"").toLowerCase());
+  if(!word)return [];
+  limit=limit||6;
+  const maxd=word.length<=7?2:3;
+  const first=word[0];
+  const last=word.length<=6?word[word.length-1]:null;  // wide net only for short words
+  const minLen=word.length>=3?3:1;
+  const {bf,bl}=spellingBuckets();
+  const pool=(bf.get(first)||[]).concat(
+    last===null?[]:(bl.get(last)||[]).filter(w=>w[0]!==first));
+  const hits=[];
+  for(const w of pool){
+    if(w===word||w.length<minLen)continue;
+    if(Math.abs(w.length-word.length)>maxd)continue;
+    const d=editDistance(word,w,maxd);
+    if(d>maxd)continue;
+    const rank=RANK.has(w)?RANK.get(w):1e9;
+    let score=d+(rank>=1e9?RARE_PENALTY:0);
+    if(w[0]!==first)score+=SAME_START_BONUS;
+    hits.push([score,rank,Math.abs(w.length-word.length),w]);
+  }
+  hits.sort((a,b)=>a[0]-b[0]||a[1]-b[1]||a[2]-b[2]||(a[3]<b[3]?-1:1));
+  return hits.slice(0,limit).map(h=>h[3]);
+}
+function topRhymes(d,n){
+  const pool=IDX.perfect.get(d.pk)||[];
+  const uniq=[...new Set(pool)];
+  uniq.sort((a,b)=>(RANK.has(a)?RANK.get(a):1e9)-(RANK.has(b)?RANK.get(b):1e9));
+  return uniq.slice(0,n);
+}
 
 async function gunzipB64(b64){
   const bin=atob(b64);const bytes=new Uint8Array(bin.length);
@@ -265,15 +507,9 @@ async function boot(){
     await new Promise(r=>setTimeout(r,16));
     const fw=freqText.split("\n");
     for(let i=0;i<fw.length;i++)RANK.set(fw[i],i);
-    const lines=dictText.split("\n");
-    for(let n=0;n<lines.length;n++){
-      const line=lines[n];const tab=line.indexOf("\t");if(tab<0)continue;
-      const w=line.slice(0,tab);const phones=line.slice(tab+1).split(" ");
-      const d=decompose(phones);
-      let arr=WORDS.get(w);if(!arr){arr=[];WORDS.set(w,arr);}arr.push(d);
-      pushIdx(IDX.perfect,d.pk,w);pushIdx(IDX.vowel,d.sv,w);
-      pushIdx(IDX.coda,d.fc,w);pushIdx(IDX.rime,d.fr,w);
-    }
+    DICT_TEXT=dictText;
+    buildIndices();
+    loadCustom();applyCustom();renderMine();
     const inp=document.getElementById("word");
     inp.disabled=false;document.getElementById("go").disabled=false;
     inp.placeholder="e.g. songwriter — or a phrase: buy a car";inp.focus();
@@ -305,8 +541,7 @@ function targetDecomps(toks){
   return combos.map(decompose);
 }
 function search(word){
-  word=word.toLowerCase().trim();
-  const toks=word.split(/\s+/).filter(Boolean);if(!toks.length)return null;
+  const toks=tokenize(word);if(!toks.length)return null;
   const trs=targetDecomps(toks);if(!trs)return null;
   const cand=new Set();
   for(const tr of trs){addAll(cand,IDX.perfect.get(tr.pk));addAll(cand,IDX.vowel.get(tr.sv));
@@ -324,10 +559,10 @@ function search(word){
   const targetSyll=Math.min(...trs.map(r=>r.syll));
   const groups={};for(const k of CATS)groups[k]=[];
   for(const [w,t] of best)groups[t.cat].push({word:w,score:t.score,syll:t.syll,homo:t.homo,
-    why:whyText(t.cat,t.t,t.c),rank:RANK.has(w)?RANK.get(w):1e9});
+    mine:MYWORDS.has(w),why:whyText(t.cat,t.t,t.c),rank:RANK.has(w)?RANK.get(w):1e9});
   for(const k of CATS)groups[k].sort((a,b)=>b.score-a.score||a.rank-b.rank||
     Math.abs(a.syll-targetSyll)-Math.abs(b.syll-targetSyll)||(a.word<b.word?-1:1));
-  return {groups,targetSyll,prons:trs};
+  return {groups,targetSyll,prons:trs,tokens:toks};
 }
 
 // ---- UI -------------------------------------------------------------------
@@ -365,8 +600,11 @@ function render(){
       const g=document.createElement("div");g.className="grid";
       for(const it of items.slice(0,lim)){
         const r=document.createElement("span");r.className="r";
-        r.innerHTML='<b>'+it.word+'</b><span class="s">'+dots(it.syll)+'</span>';
-        r.title=it.syll+" syllable"+(it.syll>1?"s":"")+" · "+it.why+(it.homo?" · homophone of your word":"");
+        r.innerHTML='<b>'+esc(it.word)+'</b>'+
+          (it.mine?'<span class="mark" title="a word you taught it">★</span>':'')+
+          '<span class="s">'+dots(it.syll)+'</span>';
+        r.title=it.syll+" syllable"+(it.syll>1?"s":"")+" · "+it.why+
+          (it.homo?" · homophone of your word":"")+(it.mine?" · your word":"");
         r.onclick=()=>{go(it.word);};
         g.appendChild(r);
       }
@@ -384,32 +622,94 @@ function render(){
 
 function go(word){
   const inp=document.getElementById("word");
-  word=(word||inp.value).toLowerCase().trim();
+  word=(word||inp.value).trim();
   if(!word)return;
-  inp.value=word;
-  LASTWORD=word;updateURL();
   document.getElementById("hint").style.display="none";
   const res=search(word);
   const meta=document.getElementById("meta");
   if(!res){
     CURRENT=null;render();
-    const miss=word.split(/\s+/).filter(t=>t&&!WORDS.has(t));
-    const msg=(word.indexOf(" ")>=0&&miss.length)
-      ?'the dictionary doesn\u2019t know: <b>'+miss.join("</b>, <b>")+'</b>.'
-      :'not in the dictionary — check the spelling.';
-    meta.innerHTML='<div class="w">'+word+'</div><div class="syl">'+msg+'</div>';
+    inp.value=word;LASTWORD=word;updateURL();
+    const toks=tokenize(word);
+    const miss=toks.filter(t=>!WORDS.has(t));
+    const target=miss.length?miss[0]:basicClean(word).trim();
+    const msg=(toks.length>1&&miss.length)
+      ?'the dictionary doesn’t know: <b>'+miss.map(esc).join("</b>, <b>")+'</b>.'
+      :'not in the dictionary yet.';
+    const near=suggest(target,6);
+    const didyou=near.length
+      ?'<div class="didyou">Did you mean '+near.map(w=>'<b>'+esc(w)+'</b>').join(", ")+'?</div>'
+      :'';
+    meta.innerHTML='<div class="w">'+esc(word)+'</div><div class="syl">'+msg+'</div>'+didyou;
     document.getElementById("filters").style.display="none";
+    showTeach(target);
     return;
   }
+  hideTeach();
   for(const k of CATS)expanded[k]=false;
   CURRENT=res;
+  // Show what it actually searched for — "Café," becomes cafe.
+  const shown=res.tokens.join(" ");
+  inp.value=shown;LASTWORD=shown;updateURL();
   const prons=res.prons.map(p=>p.phones.join(" ")).join("  |  ");
-  meta.innerHTML='<div class="w">'+word+'</div>'+
-    '<div class="pron">'+prons+'</div>'+
+  meta.innerHTML='<div class="w">'+esc(shown)+
+    (res.tokens.some(t=>MYWORDS.has(t))?' <span class="mark">★</span>':'')+'</div>'+
+    '<div class="pron">'+esc(prons)+'</div>'+
     '<div class="syl">'+res.targetSyll+' syllable'+(res.targetSyll>1?"s":"")+'</div>';
   document.getElementById("filters").style.display="flex";
   render();
   window.scrollTo({top:0,behavior:"smooth"});
+}
+
+// ---- teach-it-a-word panel ------------------------------------------------
+function showTeach(w){
+  const box=document.getElementById("teach");
+  box.dataset.word=w;
+  document.getElementById("teachword").textContent=w;
+  document.getElementById("teachrecipe").value="";
+  updateTeachPreview();
+  box.style.display="block";
+}
+function hideTeach(){document.getElementById("teach").style.display="none";}
+
+function updateTeachPreview(){
+  const el=document.getElementById("teachprev");
+  const btn=document.getElementById("teachgo");
+  const recipe=document.getElementById("teachrecipe").value.trim();
+  if(!recipe){el.className="prev bad";el.innerHTML="&nbsp;";btn.disabled=true;return;}
+  const ph=phonesForRecipe(recipe);
+  if(!ph){el.className="prev bad";
+    el.textContent="hmm — I don’t know one of those words";
+    btn.disabled=true;return;}
+  const d=decompose(ph);
+  const near=topRhymes(d,3);
+  el.className="prev ok";
+  el.textContent=ph.join(" ")+"  ·  "+d.syll+" syllable"+(d.syll>1?"s":"")+
+    (near.length?"  ·  rhymes with "+near.join(", "):"");
+  btn.disabled=false;
+}
+function doTeach(){
+  const w=document.getElementById("teach").dataset.word||"";
+  const recipe=document.getElementById("teachrecipe").value.trim();
+  if(!w||!recipe)return;
+  if(!teachWord(w,recipe)){updateTeachPreview();return;}
+  hideTeach();renderMine();go(w);
+}
+function renderMine(){
+  const box=document.getElementById("mine");
+  const ws=Object.keys(CUSTOM).sort();
+  if(!ws.length){box.style.display="none";box.innerHTML="";return;}
+  box.innerHTML='<span class="lab">Words you taught it:</span>';
+  for(const w of ws){
+    const c=document.createElement("span");c.className="chip";
+    const t=document.createElement("span");t.textContent=w;t.style.cursor="pointer";
+    t.title=CUSTOM[w];t.onclick=()=>go(w);
+    const x=document.createElement("span");x.className="x";x.textContent="×";
+    x.title="forget "+w;
+    x.onclick=()=>{forgetWord(w);renderMine();if(LASTWORD)go(LASTWORD);};
+    c.appendChild(t);c.appendChild(x);box.appendChild(c);
+  }
+  box.style.display="flex";
 }
 
 document.getElementById("go").onclick=()=>go();
@@ -422,6 +722,12 @@ document.getElementById("filters").addEventListener("click",e=>{
 });
 document.getElementById("hint").addEventListener("click",e=>{
   const b=e.target.closest("b");if(b)go(b.textContent);});
+document.getElementById("meta").addEventListener("click",e=>{
+  const b=e.target.closest(".didyou b");if(b)go(b.textContent);});
+document.getElementById("teachrecipe").addEventListener("input",updateTeachPreview);
+document.getElementById("teachrecipe").addEventListener("keydown",e=>{
+  if(e.key==="Enter")doTeach();});
+document.getElementById("teachgo").onclick=doTeach;
 
 // ---- theme ----------------------------------------------------------------
 const THEME_KEY="rhyme-theme";

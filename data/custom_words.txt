@@ -1,0 +1,20 @@
+# custom_words.txt — words the CMU Pronouncing Dictionary never learned.
+#
+# One per line:   word = recipe
+#
+#   recipe = words that already exist, read out loud in order
+#            vibing = vibe -ing        a leading "-" means "not a beat",
+#                                      so the stress stays on *vibe*
+#   recipe = /RAW ARPABET/  when no combination of real words will do
+#            yeet = /Y IY1 T/
+#
+# Delete anything here you don't want; add your own freely.  The web app has
+# the same feature under "teach it a word" — those live in your browser only,
+# this file is the version that ships with the app.
+
+vibing = vibe -ing
+tiktok = tick tock
+hoodie = hood -e
+emoji  = -e mo -gee
+yeet   = /Y IY1 T/
+twerk  = /T W ER1 K/

@@ -44,6 +44,28 @@ CHECKS = [
     ("'see the light' ~ satellite (perfect)",  "satellite" in words("see the light", "perfect")),
     ("phrase with unknown word -> empty",      R.search("buy a zzxqv")["perfect"] == []),
     ("known() understands phrases",            R.known("buy a car") and not R.known("buy a zzxqv")),
+    # typed-text normalisation (v0.4)
+    ("trailing comma is ignored",              R.known("fire,") and words("fire,", "perfect") == words("fire", "perfect")),
+    ("curly apostrophe reads as straight",     R._tokens("don\u2019t") == ["don't"]),
+    ("accents are folded",                     R._tokens("caf\u00e9") == ["cafe"]),
+    ("quotes and ellipsis are stripped",       R._tokens("\u201cfire\u201d\u2026") == ["fire"]),
+    ("hyphen glues when the word exists",      R._tokens("heart-break") == ["heartbreak"]),
+    ("hyphen splits when it doesn't",          R._tokens("rock/roll") == ["rock", "roll"]),
+    ("punctuated head-words survive intact",   R._tokens("u.s.") == ["u.s."] and R._tokens("rock'n'roll") == ["rock'n'roll"]),
+    ("phrase with punctuation still works",    "guitar" in words("buy a car!", "perfect")),
+    # 'did you mean' (v0.4)
+    ("luv suggests love",                      "love" in R.suggest("luv")),
+    ("sonwriter suggests songwriter first",    R.suggest("sonwriter")[:1] == ["songwriter"]),
+    ("hart suggests heart",                    "heart" in R.suggest("hart")),
+    ("suggestions skip 1-2 letter stubs",      all(len(w) >= 3 for w in R.suggest("luv"))),
+    ("suggest never returns the query",        "fire" not in R.suggest("fire")),
+    # teaching it new words (v0.4) — these mutate R, so keep them last
+    ("teach vibing = vibe -ing",               R.teach("vibing", "vibe -ing")),
+    ("taught word gets the right beat",        R.pronunciation_str("vibing") == ["V AY1 B IH0 NG"]),
+    ("taught word finds its rhymes",           "describing" in words("vibing", "perfect")),
+    ("taught word shows up as a result",       "vibing" in words("describing", "perfect")),
+    ("teach accepts raw ARPABET",              R.teach("yeet", "/Y IY1 T/") and "street" in words("yeet", "perfect")),
+    ("teach rejects an unknown recipe",        not R.teach("blorp", "zzxqv nonsense")),
 ]
 
 

@@ -122,3 +122,70 @@ phased plan (PLAN-phrase-rhymes.md) and shipped phase 1: phrases as *queries*.
 - Edited `build_app.py` via in-bash python string replacement (not the editor
   file-tool) per the stale-mount rule; engine/cli/selfcheck via heredoc.
 - Commit pending the stale `.git/index.lock` removal (see "Yours to run").
+
+## 2026-08-01 — Robustness pass (v0.4.0)
+
+Matthew asked what would improve the project. Surveyed the code and ran
+diagnostics first: found that `fire,`, `heart-break` and `café` all returned
+*nothing* (punctuation and accents killed the lookup), that the web app offered
+no help at all on a typo, and that `suggest()` — which only the CLI used —
+returned junk (`luv` → `l, lu, luvs, luvena`). He picked the robustness bundle.
+
+**Shipped**
+- **Typed text is cleaned before lookup.** New `rhymer/text.py`: de-accent
+  (NFKD), un-curl quotes and dashes, blank out anything CMU head-words can't
+  contain. Then `engine._resolve_token` decides the split *using the
+  dictionary*, most faithful reading first — as typed (`u.s.`, `rock'n'roll`,
+  `eau-claire` survive) → edges tidied (`fire.` → `fire`) → compound glued
+  (`heart-break` → `heartbreak`) → compound split (`rock/roll` → two words).
+- **A real "did you mean".** Weighted Levenshtein with early exit; vowel↔vowel
+  swaps cost half an edit, because song-writer spellings mangle vowels
+  (`luv`/`love`, `gitar`/`guitar`). A candidate missing from the frequency list
+  pays *more than a whole edit*, so a common word one step further away still
+  wins. 1–2 letter stubs are dropped. Pool comes from lazily-built first/last
+  letter buckets (last-letter net only for short queries — every plural in
+  English lands in the `s` bucket). Now surfaced in the web app, clickable.
+- **Teach it a word.** The dictionary is from 1998; it has never heard of
+  *vibing*, *hoodie*, *tiktok*, *emoji*, *yeet* or *twerk*. You spell a word out
+  with words it already knows — `tiktok = tick tock` — and a leading `-` marks a
+  piece that isn't a beat (`vibing = vibe -ing` → `V AY1 B IH0 NG`, keeping the
+  stress on *vibe*), with `/Y IY1 T/` as the raw-ARPABET escape hatch. Live
+  preview shows the phonemes and what it would rhyme with. Words persist in
+  localStorage, index into the search both ways, and show ★ in results.
+  `data/custom_words.txt` is the shippable half — baked into `index.html` at
+  build time, so the CLI and the app agree.
+
+**Decisions**
+- Stress rule for taught words: concatenating pronunciations keeps each word's
+  own stress, which is right for compounds (`tick tock` → anchor on `AA`, rhymes
+  with *clock*) but wrong for suffixes (`vibe ing` would anchor on `IH`). Rather
+  than guess, the `-` prefix lets you say which pieces aren't beats. One rule,
+  visible in the preview.
+- HTML-escaped every user-controlled string on the way into `innerHTML`. The
+  normaliser makes injection impossible anyway, but belt and braces.
+
+**Verification**
+- `selfcheck.py` 22 → **41 checks, all green** (normalisation, did-you-mean,
+  teaching).
+- **`parity.py` is now a committed script**, not the throwaway /tmp harness every
+  previous session rebuilt. It extracts the shipped browser engine from
+  `index.html`, runs it under Node, and diffs it against the Python engine:
+  32 queries × (tokens + 5 buckets × normal/strict) + 10 mis-spellings =
+  **362 comparisons, all identical**.
+- Drove the built app in headless Chromium (Playwright): punctuation search,
+  did-you-mean click-through, teach → preview → add → rhymes → ★ in another
+  word's results → survives reload → forget. Plus v0.2.0 regressions (URL state,
+  strict chip, theme persistence). No page errors.
+
+**Notes**
+- Worked in the sandbox this session and copied finished files back, rather than
+  editing on the mount — which sidesteps the stale-mount problem entirely. The
+  heredoc rule still applies to anything authored in place.
+- The stale `.git/index.lock` that blocked commits since June is gone: the mount
+  can't `unlink` lock files, but it *can* `mv` them. Moved to `_to_delete/` (and
+  gitignored). Git writes still leave a fresh lock behind each time, so the
+  routine is: move any `*.lock` out of `.git/`, then run the git command.
+
+**Yours to run**
+- Push the v0.4.0 commit, then hard-refresh the Pages site.
+- Delete `_to_delete/` — see TODO.

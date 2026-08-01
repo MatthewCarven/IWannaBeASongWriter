@@ -32,6 +32,17 @@ You can also rhyme a whole **phrase** — type `buy a car` and you'll get
 `guitar`; try `see the light` → `satellite`. The phrase's pronunciations are
 joined together and the rhyme hangs off the ending, just like a sung line.
 
+**Type it however you type it.** Paste straight out of your lyrics: `fire,`,
+`Café`, `don't`, `“fire”`, `heart-break` all find the word you meant. Get it
+wrong and it offers the nearest real words — `luv` → *love*, `gitar` → *guitar*.
+
+**Teach it your words.** The dictionary is from 1998 and has never heard of
+*vibing* or *hoodie*. When it doesn't know a word it offers to learn it: spell
+the word out with words it *does* know — `tiktok = tick tock`, `vibing = vibe
+-ing` (a leading `-` marks a piece that isn't a beat, so the stress stays put).
+It previews the phonemes and what it'd rhyme with before you commit. Your words
+live in your browser and show up marked ★ in later searches.
+
 ## 2. The command line
 
 No installation, no dependencies — just Python 3.8+.
@@ -51,6 +62,15 @@ Options:
 | `--only a,b` | only these categories: `perfect,slant,assonance,consonance,weak` |
 | `--syllables N` | only show results with N syllables |
 | `--strict` | hide homophones (same sound, different spelling: ate / eight) |
+
+Words the dictionary lacks go in `data/custom_words.txt`, one per line — these
+ship with the app when you rebuild it:
+
+```
+vibing = vibe -ing        # words it already knows; "-" = not a beat
+tiktok = tick tock
+yeet   = /Y IY1 T/        # or raw ARPABET when nothing else fits
+```
 
 The first run downloads `cmudict.dict` and a word-frequency list into `data/`
 (if they aren't already there), then works offline forever after.
@@ -103,14 +123,17 @@ IWannaBeASongWriter/
 ├─ rhyme.py              ← CLI entry point:  python rhyme.py <word>
 ├─ build_app.py          ← rebuilds index.html from the data
 ├─ selfcheck.py          ← quick sanity tests:  python selfcheck.py
+├─ parity.py             ← proves the JS engine still matches the Python one
 ├─ rhymer/               ← the Python package
 │  ├─ phonetics.py       ← ARPABET helpers, vowel/consonant nearness
+│  ├─ text.py            ← typed text → dictionary words; edit distance
 │  ├─ builder.py         ← parse cmudict → dual dictionary + indices
 │  ├─ engine.py          ← candidate gathering + rhyme scoring
 │  └─ cli.py             ← command-line interface
 └─ data/
    ├─ cmudict.dict       ← the CMU Pronouncing Dictionary (source)
-   └─ word_frequency.txt ← commonness ranking for nicer ordering
+   ├─ word_frequency.txt ← commonness ranking for nicer ordering
+   └─ custom_words.txt   ← your own words, baked into the app on rebuild
 ```
 
 ## Rebuilding
@@ -120,10 +143,15 @@ If you change the engine and want the web app to match:
 ```bash
 python build_app.py     # regenerates index.html
 python selfcheck.py     # confirm nothing regressed
+python parity.py        # confirm the browser engine still agrees (needs node)
 ```
 
-The web app and the Python engine share the exact same scoring logic, verified
-to produce identical results.
+The engine exists twice — once in `rhymer/` (Python) and once mirrored in
+JavaScript inside `build_app.py` — so that the app can run with no server. That
+duplication is the main way this project could quietly break, which is what
+`parity.py` is for: it runs the shipped browser engine under Node and diffs it
+against the Python one across every query, both strict and normal, all five
+buckets, plus tokenising and did-you-mean. Any drift fails loudly.
 
 ## Credits
 

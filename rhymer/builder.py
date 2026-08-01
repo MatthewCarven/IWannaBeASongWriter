@@ -23,6 +23,7 @@ FREQ_URL = "https://raw.githubusercontent.com/first20hours/google-10000-english/
 _DATA_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
 DEFAULT_DICT_PATH = os.path.join(_DATA_DIR, "cmudict.dict")
 DEFAULT_FREQ_PATH = os.path.join(_DATA_DIR, "word_frequency.txt")
+DEFAULT_CUSTOM_PATH = os.path.join(_DATA_DIR, "custom_words.txt")
 
 
 def _ensure_file(path, url, label):
@@ -80,6 +81,35 @@ def load_pronunciations(path=DEFAULT_DICT_PATH):
     return words
 
 
+def load_custom_words(path=DEFAULT_CUSTOM_PATH):
+    """Read the optional user word list — slang the CMU dictionary never had.
+
+    One entry per line, ``word = recipe``.  The recipe is either words that
+    already exist ("sounds like"), or raw ARPABET phonemes between slashes::
+
+        vibing = vibe -ing
+        tiktok = tick tock
+        yeet   = /Y IY1 T/
+
+    A leading ``-`` marks a piece that isn't a beat, so its stress is stripped
+    (``vibe -ing`` -> ``V AY1 B IH0 NG``, not ``V AY1 B IH1 NG``).  Blank lines
+    and ``#`` comments are ignored.  Returns ``[(word, recipe), ...]``.
+    """
+    if not os.path.exists(path):
+        return []
+    entries = []
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            line = line.split("#", 1)[0].strip()
+            if not line or "=" not in line:
+                continue
+            word, recipe = line.split("=", 1)
+            word, recipe = word.strip().lower(), recipe.strip()
+            if word and recipe:
+                entries.append((word, recipe))
+    return entries
+
+
 class Dictionary:
     """
     The built dual dictionary plus reverse rhyme indices.
@@ -100,6 +130,7 @@ class Dictionary:
         self.index_vowel = {}
         self.index_coda = {}
         self.index_rime = {}
+        self._spelling = None                       # built lazily, see below
         self._build_indices()
 
     @classmethod
@@ -122,6 +153,65 @@ class Dictionary:
                 self._add(self.index_coda, r.final_coda, word)
                 self._add(self.index_rime, r.final_rime, word)
             self.rhyme[word] = rhymes
+
+    # -- teaching it new words -------------------------------------------------
+
+    def add_word(self, word, phones):
+        """Add a pronunciation for `word`, wiring it into every index.
+
+        Used for words the CMU dictionary never had (slang, brand names, the
+        way you actually sing something).  Safe to call more than once.
+        """
+        word = word.lower()
+        phones = list(phones)
+        if not phones:
+            return False
+        existing = self.pron.setdefault(word, [])
+        if phones in existing:
+            return False
+        existing.append(phones)
+        r = Rhyme(parse_pron(phones))
+        self.rhyme.setdefault(word, []).append(r)
+        self._add(self.index_perfect, r.perfect_key, word)
+        self._add(self.index_vowel, r.stressed_vowel, word)
+        self._add(self.index_coda, r.final_coda, word)
+        self._add(self.index_rime, r.final_rime, word)
+        self._spelling = None                       # rebuild lazily; it's stale
+        return True
+
+    # -- spelling neighbourhood (for 'did you mean') ---------------------------
+
+    def _spelling_buckets(self):
+        """Words bucketed by first and by last letter, built on first use.
+
+        Only the 'did you mean' path needs these, and that path only runs when
+        a lookup has already failed — so we don't pay for them at boot.
+        """
+        if self._spelling is None:
+            by_first, by_last = {}, {}
+            for w in self.pron:
+                if not w:
+                    continue
+                by_first.setdefault(w[0], []).append(w)
+                by_last.setdefault(w[-1], []).append(w)
+            self._spelling = (by_first, by_last)
+        return self._spelling
+
+    def spelling_neighbours(self, first, last=None):
+        """Words sharing the given first letter — or, if ``last`` is given, the
+        last letter too.  Each word is yielded once.
+
+        Callers pass ``last`` only for short queries: a slip at the *start* of a
+        long word is rare, and the last-letter bucket is expensive (every plural
+        in English lands in ``s``)."""
+        by_first, by_last = self._spelling_buckets()
+        for w in by_first.get(first, ()):
+            yield w
+        if last is None:
+            return
+        for w in by_last.get(last, ()):
+            if w[0] != first:                       # already yielded above
+                yield w
 
     # -- convenience lookups --------------------------------------------------
 
