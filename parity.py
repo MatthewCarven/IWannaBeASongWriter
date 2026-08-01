@@ -20,6 +20,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 from rhymer.builder import Dictionary
 from rhymer.engine import Rhymer, CATEGORIES
@@ -92,14 +93,17 @@ def run_js(payload):
     node = shutil.which("node")
     if not node:
         sys.exit("node not found on PATH — install Node to run the parity check.")
-    path = os.path.join(HERE, ".parity_engine.js")
+    # Written to the OS temp dir, not the project folder: on a mounted drive
+    # the scratch file often can't be deleted afterwards.
+    tmp = tempfile.mkdtemp(prefix="rhyme-parity-")
+    path = os.path.join(tmp, "engine.js")
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(js_engine_source() + DRIVER)
     try:
         proc = subprocess.run([node, path, json.dumps(payload)],
                               capture_output=True, text=True)
     finally:
-        os.remove(path)
+        shutil.rmtree(tmp, ignore_errors=True)
     if proc.returncode != 0:
         sys.exit("node failed:\n" + proc.stderr[-2000:])
     return json.loads(proc.stdout)

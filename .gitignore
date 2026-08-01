@@ -3,4 +3,3 @@ __pycache__/
 *.pyo
 .DS_Store
 _to_delete/
-.parity_engine.js
