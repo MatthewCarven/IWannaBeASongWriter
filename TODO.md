@@ -6,14 +6,38 @@ v0.4.0 **pushed** (a76a828) — origin/main up to date, Pages site serving it
 real "did you mean", teach-it-a-word. selfcheck 41/41, parity 362/362,
 headless UI test green. Field test below, then pick the next feature.
 
-## Field test (Matthew)
-- [x] `git push` — done *(2026-08-02)*. Hard-refresh the Pages site (1.28 MB caches eagerly).
-- [ ] Paste something with punctuation — `fire,` / `Café` / `heart-break` / `“fire”`.
-- [ ] Misspell something — `luv`, `gitar`, `sonwriter` — and click a suggestion.
-- [ ] Teach it a word: search a word it lacks, then e.g. `sus = suss`,
-      `rizz = /R IH1 Z/`. Check the ★ shows up in later searches and survives a reload.
-- [ ] Still-outstanding from v0.2.0: hover a result for the why-tooltip;
-      flip ☀/☾ and reload; share a URL like `?word=songwriter&strict=1`.
+## Field test (Matthew) — v0.4.0, still open
+Open the live site (or `index.html` locally) and try these. Each line says what
+a **pass** looks like, so you can tick them off without needing me.
+
+- [x] `git push` — done *(2026-08-02)*. Hard-refresh the Pages site first
+      (Ctrl+F5); the 1.28 MB HTML caches eagerly and you'll see the old one otherwise.
+      *Pass: the footer reads 2026-08-01 or later.*
+- [ ] **Punctuation.** Search `fire,` then `Café` then `heart-break` then `“fire”`.
+      *Pass: all four find the word. The search box rewrites itself to what it
+      actually looked up — `cafe`, `heartbreak`.*
+- [ ] **Did you mean.** Search `luv`, then `gitar`, then `sonwriter`.
+      *Pass: a "Did you mean …?" line appears with real words in it (love,
+      guitar, songwriter), and clicking one runs that search.*
+- [ ] **Teach it a word — the stress trick.** Search something it lacks (`rizz`,
+      `sus`, `vibin`). In the teach box type a spelling made of words it knows.
+      Try both `vibe ing` and `vibe -ing` and watch the preview line change:
+      *Pass: `vibe ing` previews `V AY1 B IH1 NG` and offers* thing, everything*;
+      `vibe -ing` previews `V AY1 B IH0 NG` and offers* describing, bribing*.
+      The `-` marks a piece that isn't a beat.* Then hit Add.
+- [ ] **Taught words stick.** After adding one: search a word that rhymes with it.
+      *Pass: your word appears in the results with a ★. Reload the page —
+      the "Words you taught it" chip is still there and the word still works.
+      Click the × on the chip and it's forgotten.*
+- [ ] **Raw phonemes escape hatch.** Teach one with e.g. `/R IH1 Z/`.
+      *Pass: preview shows `R IH1 Z` and rhymes with* is, his, does.
+- [ ] Still outstanding from **v0.2.0** (never field-tested): hover a result for
+      the why-tooltip; flip ☀/☾ and reload (choice should stick); open a URL like
+      `?word=songwriter&strict=1` in a fresh tab.
+
+Anything that misbehaves: note the exact input and what you got. `python parity.py`
+and `python selfcheck.py` both pass on your machine, so a UI-only bug is the
+likely shape of anything you find.
 
 ## Next session: pick one
 - Multi-word / phrase rhymes **phase 2** — phrases as *results* ("fire" → "buy a…").
