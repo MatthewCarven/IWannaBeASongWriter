@@ -189,3 +189,14 @@ returned junk (`luv` → `l, lu, luvs, luvena`). He picked the robustness bundle
 **Yours to run**
 - Push the v0.4.0 commit, then hard-refresh the Pages site.
 - Delete `_to_delete/` — see TODO.
+
+## 2026-08-02 — v0.4.0 pushed
+
+- Matthew pushed (`ec8bbf0..a76a828`); main == origin/main. Live site confirmed
+  serving the new build — footer reads 2026-08-01 and the teach panel is present.
+- Dead git lock files now go to `.git/stale-locks/` rather than a `_to_delete/`
+  folder in the project root: git ignores unknown directories inside `.git`, so
+  they stop cluttering the working tree and `git status`.
+- Note for next time: `rmdir /s /q` is cmd.exe, not PowerShell — in PowerShell
+  `rmdir` is an alias for `Remove-Item`, so it's `Remove-Item -Recurse -Force`.
+  Field test of v0.4.0 still open.

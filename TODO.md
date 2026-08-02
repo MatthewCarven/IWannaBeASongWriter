@@ -1,12 +1,13 @@
 # TODO / ideas
 
-## Where we're up to (updated 2026-08-01)
-v0.4.0 built and verified — punctuation-tolerant queries, real "did you mean",
-and teach-it-a-word. selfcheck 41/41, parity 362/362, headless UI test green.
-Commit is in; **push is yours**.
+## Where we're up to (updated 2026-08-02)
+v0.4.0 **pushed** (a76a828) — origin/main up to date, Pages site serving it
+(footer build date 2026-08-01, teach panel live). Punctuation-tolerant queries,
+real "did you mean", teach-it-a-word. selfcheck 41/41, parity 362/362,
+headless UI test green. Field test below, then pick the next feature.
 
 ## Field test (Matthew)
-- [ ] `git push`, then hard-refresh the Pages site (1.28 MB HTML caches eagerly).
+- [x] `git push` — done *(2026-08-02)*. Hard-refresh the Pages site (1.28 MB caches eagerly).
 - [ ] Paste something with punctuation — `fire,` / `Café` / `heart-break` / `“fire”`.
 - [ ] Misspell something — `luv`, `gitar`, `sonwriter` — and click a suggestion.
 - [ ] Teach it a word: search a word it lacks, then e.g. `sus = suss`,
@@ -27,11 +28,9 @@ Commit is in; **push is yours**.
 - [x] `git init` this folder — done (repo live at github.com/MatthewCarven/IWannaBeASongWriter,
       Pages site up).
 - [x] Push the v0.2.0 commit. *(2026-06-13)*
-- [x] Stale `.git/index.lock` cleared — moved out of `.git/` this session, commits work again.
-- [ ] Push the v0.4.0 commit.
-- [ ] Delete the `_to_delete/` folder at the project root — it holds the dead git
-      lock files the sandbox can't unlink:
-      `rmdir /s /q "C:\Users\Admin\Desktop\-=Programming=-\IWannaBeASongWriter\IWannaBeASongWriter\_to_delete"`
+- [x] Stale `.git/index.lock` cleared; dead locks now parked in `.git/stale-locks/`
+      (invisible to git, no project-root clutter). *(2026-08-02)*
+- [x] Push the v0.4.0 commit. *(2026-08-02)*
 
 ## Nice-to-haves (engine)
 - [~] Multi-word / phrase rhymes — phase 1 (phrase as query: "buy a car" → guitar)
